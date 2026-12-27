@@ -1,0 +1,38 @@
+// manifest.json - Auto Next Episode - v1.0.0
+{
+  "manifest_version": 2,
+  "name": "Auto Next Episode",
+  "version": "1.0.0",
+  "description": "Plays the next video or episode when the current one ends, only on the sites you choose.",
+
+  "browser_specific_settings": {
+    "gecko": {
+      "id": "auto-next-episode@local.dev",
+      "strict_min_version": "113.0",
+      "data_collection_permissions": { "required": ["none"] }
+    },
+    "gecko_android": {}
+  },
+
+  "permissions": ["storage", "tabs"],
+
+  "browser_action": {
+    "default_title": "Auto Next Episode",
+    "default_popup": "popup.html"
+  },
+
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["content.js"],
+      "all_frames": true,
+      "match_about_blank": true,
+      "run_at": "document_start"
+    },
+    {
+      "matches": ["<all_urls>"],
+      "css": ["content.css"],
+      "run_at": "document_start"
+    }
+  ]
+}

@@ -1,0 +1,110 @@
+/*
+ * content.css - Auto Next Episode - v1.0.0
+ * Countdown overlay. Everything is scoped to the overlay's id and marked
+ * !important so the host page's styles can't leak in.
+ */
+
+#auto-next-episode-overlay,
+#auto-next-episode-overlay * {
+  all: initial !important;
+  box-sizing: border-box !important;
+  font-family: system-ui, sans-serif !important;
+}
+
+#auto-next-episode-overlay.ane-card {
+  position: fixed !important;
+  z-index: 2147483647 !important;
+  right: 16px !important;
+  bottom: calc(16px + env(safe-area-inset-bottom, 0px)) !important;
+  display: block !important;
+  width: min(360px, calc(100vw - 32px)) !important;
+  padding: 16px !important;
+  border: 1px solid #4a4a55 !important;
+  border-radius: 14px !important;
+  background: #1c1b22 !important;
+  box-shadow: 0 8px 28px rgba(0, 0, 0, 0.5) !important;
+}
+
+#auto-next-episode-overlay .ane-status {
+  display: block !important;
+  color: #fbfbfe !important;
+  font-size: 18px !important;
+  font-weight: 600 !important;
+  font-variant-numeric: tabular-nums !important;
+  line-height: 1.3 !important;
+}
+
+#auto-next-episode-overlay .ane-title {
+  display: block !important;
+  margin-top: 4px !important;
+  overflow: hidden !important;
+  color: #bfbfc9 !important;
+  font-size: 14px !important;
+  line-height: 1.4 !important;
+  text-overflow: ellipsis !important;
+  white-space: nowrap !important;
+}
+
+#auto-next-episode-overlay .ane-track {
+  display: block !important;
+  height: 4px !important;
+  margin: 12px 0 !important;
+  overflow: hidden !important;
+  border-radius: 2px !important;
+  background: #42414d !important;
+}
+
+#auto-next-episode-overlay .ane-bar {
+  display: block !important;
+  height: 100% !important;
+  background: #00ddff !important;
+  transform-origin: left !important;
+  animation: ane-shrink var(--ane-duration, 5s) linear forwards !important;
+}
+
+#auto-next-episode-overlay .ane-actions {
+  display: flex !important;
+  gap: 12px !important;
+}
+
+/* 48px is the recommended minimum touch target on Android. */
+#auto-next-episode-overlay .ane-button {
+  display: block !important;
+  flex: 1 !important;
+  min-height: 48px !important;
+  padding: 0 12px !important;
+  border-radius: 10px !important;
+  background: #42414d !important;
+  color: #fbfbfe !important;
+  cursor: pointer !important;
+  font-size: 16px !important;
+  font-weight: 600 !important;
+  text-align: center !important;
+  touch-action: manipulation !important;
+  user-select: none !important;
+}
+
+#auto-next-episode-overlay .ane-button.ane-primary {
+  background: #00ddff !important;
+  color: #15141a !important;
+}
+
+#auto-next-episode-overlay .ane-button:active {
+  opacity: 0.8 !important;
+}
+
+#auto-next-episode-overlay .ane-button:focus-visible {
+  outline: 3px solid #fbfbfe !important;
+  outline-offset: 2px !important;
+}
+
+@keyframes ane-shrink {
+  from { transform: scaleX(1); }
+  to { transform: scaleX(0); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  #auto-next-episode-overlay .ane-track {
+    visibility: hidden !important;
+  }
+}
