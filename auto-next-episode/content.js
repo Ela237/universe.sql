@@ -1,12 +1,13 @@
 /*
- * content.js - Auto Next Episode - v1.0.0
+ * content.js - Auto Next Episode - v1.1.0
  *
  * Runs in every frame of every page, in two roles:
  *
  *   1. FRAME LISTENER (all frames): notices when an HTML5 <video> ends and
  *      reports it to the top-level page, even from a cross-origin iframe.
- *   2. PAGE CONTROLLER (top frame only): if the top-level hostname is on the
- *      user's list, finds the next item, shows the countdown and opens it.
+ *   2. PAGE CONTROLLER (top frame only): finds the next item, shows the
+ *      countdown and opens it. It acts on sites in the user's list and, in
+ *      automatic mode, more cautiously on whichever tab is on screen.
  */
 "use strict";
 
@@ -15,7 +16,7 @@
   const IS_TOP = window === window.top;
 
   // Keep in sync with DEFAULTS in popup.js.
-  const DEFAULTS = { enabled: true, domains: [], selectors: [], delay: 5 };
+  const DEFAULTS = { enabled: true, allSites: true, domains: [], selectors: [], delay: 5 };
   let settings = { ...DEFAULTS };
 
   /* ------------------------------ Settings ------------------------------ */
@@ -51,7 +52,13 @@
   const isAllowedHost = (hostname) =>
     settings.domains.some((pattern) => matchesPattern(hostname, pattern));
 
-  const isActiveSite = () => settings.enabled && isAllowedHost(location.hostname);
+  const isListedSite = () => isAllowedHost(location.hostname);
+  const isActiveSite = () => settings.enabled && (settings.allSites || isListedSite());
+
+  // On sites the user hasn't listed, act only in the tab on screen and ignore
+  // short videos, which are usually adverts or previews.
+  const MIN_AUTO_SECONDS = 60;
+  const passesAutoChecks = (isShort) => !isShort && document.visibilityState === "visible";
 
   /* ---------------------- Frame listener (all frames) ------------------- */
 
@@ -60,7 +67,8 @@
   function onVideoEnded(event) {
     if (!(event.target instanceof HTMLVideoElement)) return;
     finishedVideos.add(event.target);
-    report("ended");
+    // Live or unknown lengths (Infinity, NaN) don't count as short.
+    report("ended", event.target.duration < MIN_AUTO_SECONDS);
   }
 
   // If playback starts during a countdown, the site moved on by itself, an ad
@@ -75,12 +83,13 @@
 
   // An iframe can't see which site embeds it, so it reports to the top page,
   // and the top page decides whether to act. Nothing is sent while the
-  // extension is off or has no sites. The message holds no video or page data.
-  function report(type) {
+  // extension has nothing to act on. The message says only what happened and
+  // whether the video was short.
+  function report(type, isShort = false) {
     if (IS_TOP) {
-      handleVideoEvent(type);
-    } else if (settings.enabled && settings.domains.length > 0) {
-      window.top.postMessage({ channel: CHANNEL, type }, "*");
+      handleVideoEvent(type, isShort);
+    } else if (settings.enabled && (settings.allSites || settings.domains.length > 0)) {
+      window.top.postMessage({ channel: CHANNEL, type, isShort }, "*");
     }
   }
 
@@ -101,17 +110,18 @@
     // Accept messages only from frames embedded in this page. A page could
     // still fake one, but all it gains is moving on to its own next item.
     if (!source || source === window || source.top !== window) return;
-    handleVideoEvent(data.type);
+    handleVideoEvent(data.type, data.isShort === true);
   });
 
   let lastAdvance = -Infinity;
 
-  function handleVideoEvent(type) {
+  function handleVideoEvent(type, isShort) {
     if (type === "playing") {
       cancelCountdown();
       return;
     }
     if (type !== "ended" || !isActiveSite() || countdown) return;
+    if (!isListedSite() && !passesAutoChecks(isShort)) return;
     // Ignore duplicate events right after advancing, so nothing is skipped.
     if (performance.now() - lastAdvance < 1500) return;
 
@@ -128,9 +138,10 @@
 
   const CLICKABLE = "a[href], button, [role='button'], [role='link'], [onclick]";
 
-  const BUILT_IN_SELECTORS = [
-    "a[rel~='next']",
-    "link[rel~='next'][href]",
+  // Also used for ordinary page-to-page links, so only trusted on listed sites.
+  const GENERIC_SELECTORS = ["a[rel~='next']", "link[rel~='next'][href]"];
+
+  const EPISODE_SELECTORS = [
     "[data-testid*='next-episode' i], [data-testid*='next-video' i]",
     "[id*='next-ep' i], [id*='next_ep' i], [id*='nextep' i]",
     "[class*='next-ep' i], [class*='next_ep' i], [class*='nextep' i]",
@@ -147,12 +158,15 @@
     /^\W*(?:play |watch |go to )?(?:the )?next (?:episode|ep|video|part|chapter|lesson|lecture)\b/i;
   const NEXT_WORD = /^\W*next\W*$/i;
 
-  // Strategies run from most to least specific; the first match wins.
+  // Strategies run from most to least specific; the first match wins. Sites
+  // that aren't listed need a clear sign of a next episode or video, so that a
+  // clip in a news article doesn't lead to the next article.
   function findNext() {
+    const listed = isListedSite();
     return (
       findByCustomSelectors() ||
-      findByBuiltInSelectors() ||
-      findByText() ||
+      findByBuiltInSelectors(listed) ||
+      findByText(listed) ||
       findInEpisodeList() ||
       findByEpisodeNumber()
     );
@@ -177,8 +191,9 @@
   }
 
   // 2. Common markup, such as rel="next" or class="next-episode".
-  function findByBuiltInSelectors() {
-    for (const selector of BUILT_IN_SELECTORS) {
+  function findByBuiltInSelectors(listed) {
+    const selectors = listed ? [...GENERIC_SELECTORS, ...EPISODE_SELECTORS] : EPISODE_SELECTORS;
+    for (const selector of selectors) {
       for (const match of document.querySelectorAll(selector)) {
         const element = match.matches("link") ? match : toClickable(match);
         if (element && isUsable(element)) return element;
@@ -187,9 +202,9 @@
     return null;
   }
 
-  // 3. Visible or accessible text. A bare "Next" counts only on real links,
-  //    because a "Next" button is often an image carousel control.
-  function findByText() {
+  // 3. Visible or accessible text. A bare "Next" counts only on listed sites
+  //    and real links, because a "Next" button is often an image carousel control.
+  function findByText(listed) {
     const candidates = [...document.querySelectorAll(CLICKABLE)].filter(
       (element) => !element.closest("#" + OVERLAY_ID)
     );
@@ -197,7 +212,8 @@
       labelsOf(element).some((label) => label.length <= 80 && regex.test(label));
     return (
       candidates.find((el) => hasText(el, NEXT_PHRASE) && isUsable(el)) ||
-      candidates.find((el) => el.matches("a[href]") && hasText(el, NEXT_WORD) && isUsable(el)) ||
+      (listed &&
+        candidates.find((el) => el.matches("a[href]") && hasText(el, NEXT_WORD) && isUsable(el))) ||
       null
     );
   }

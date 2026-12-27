@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<!-- popup.html - Auto Next Episode - v1.0.0 -->
+<!-- popup.html - Auto Next Episode - v1.1.0 -->
 <html lang="en">
 <head>
   <meta charset="utf-8">
@@ -78,7 +78,7 @@
       min-height: 48px;
     }
     label.row { cursor: pointer; }
-    input[type="checkbox"] { width: 28px; height: 28px; margin: 0; accent-color: var(--accent); }
+    input[type="checkbox"] { flex: none; width: 28px; height: 28px; margin: 0; accent-color: var(--accent); }
     input[type="range"] { width: 100%; height: 48px; margin: 0; accent-color: var(--accent); }
 
     form { display: flex; gap: 8px; }
@@ -105,6 +105,12 @@
     <input type="checkbox" id="enabled">
   </label>
 
+  <label class="row">
+    <span>Work on every site automatically</span>
+    <input type="checkbox" id="all-sites" aria-describedby="all-sites-hint">
+  </label>
+  <p id="all-sites-hint" class="hint">Acts on the tab you're watching. Skips videos under a minute.</p>
+
   <button type="button" id="add-current" class="primary" disabled>Add Current Site</button>
   <p id="message" role="status"></p>
 
@@ -118,7 +124,7 @@
 
   <section>
     <h2 id="domains-title">Sites</h2>
-    <p class="hint">example.com includes its subdomains. Use * as a wildcard.</p>
+    <p class="hint">Add a site if automatic mode misses its next link. example.com includes its subdomains. Use * as a wildcard.</p>
     <ul id="domains" aria-labelledby="domains-title"></ul>
     <form id="domain-form">
       <input type="text" id="domain-input" placeholder="example.com" aria-label="Site to add"

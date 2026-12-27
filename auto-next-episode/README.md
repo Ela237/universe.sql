@@ -1,7 +1,7 @@
-<!-- README.md - Auto Next Episode - v1.0.0 -->
-# Auto Next Episode (v1.0.0)
+<!-- README.md - Auto Next Episode - v1.1.0 -->
+# Auto Next Episode (v1.1.0)
 
-A Firefox extension for Android and desktop. When a video ends on a site you have chosen, it shows a short countdown and then opens the next video or episode. It has no dependencies, no background script and collects no data.
+A Firefox extension for Android and desktop. When a video ends, it shows a short countdown and then opens the next video or episode. It has no dependencies, no background script and collects no data.
 
 | File | Purpose |
 | --- | --- |
@@ -12,13 +12,17 @@ A Firefox extension for Android and desktop. When a video ends on a site you hav
 
 ## Use
 
-1. Open a site and then the extension's popup. On Android: menu > **Extensions** > **Auto Next Episode**.
-2. Tap **Add Current Site**. It takes effect without reloading the page.
-3. When a video ends, wait for the countdown or tap **Play Now** or **Cancel**. A delay of 0 skips the countdown.
+Play a video. When it ends, wait for the countdown or tap **Play Now** or **Cancel**. There is nothing to set up.
+
+To change settings, open the popup. On Android: menu > **Extensions** > **Auto Next Episode**. A countdown of 0 opens the next item at once.
+
+**Work on every site automatically** is on by default. To avoid acting on adverts and ordinary pages, it only works in the tab on screen, ignores videos under a minute, and needs a clear sign of a next episode or video.
+
+**Add Current Site** lifts those limits for one site, so plain "Next" links, short videos and background tabs work too. Use it if a site is missed. Turn automatic mode off to use only the sites you list.
 
 **Site patterns:** `example.com` covers the domain and its subdomains, `*.example.com` covers subdomains only, and `*` works anywhere, as in `example.*`. Add the site in the address bar, not the site hosting the embedded player.
 
-**Selectors:** if the next item isn't found, add a CSS selector for it. Your selectors are tried first, on every listed site. Examples:
+**Selectors:** if the next item isn't found, add a CSS selector for it. Your selectors are tried first, on every site where the extension is active. Examples:
 
 - `.player-controls .next`: a next button
 - `.playlist .active + li a`: the item after the current one
@@ -69,7 +73,7 @@ If step 6 isn't offered, update Firefox or use Firefox Nightly. To release an up
 
 ## Troubleshooting
 
-- **No countdown:** check that the top-level site is on the list. If the console says "no next item was found", add a selector.
+- **No countdown:** tap **Add Current Site** and try again. If the console says "no next item was found", add a selector.
 - **The next video opens but doesn't start:** Firefox blocks autoplay with sound. Allow it under **Settings > Site settings > Autoplay** on Android, or in the address bar's site permissions on desktop.
 - **It leaves fullscreen when a video ends:** this is deliberate, because the countdown would otherwise be hidden behind the player.
 

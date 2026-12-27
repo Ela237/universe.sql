@@ -1,12 +1,12 @@
 /*
- * popup.js - Auto Next Episode - v1.0.0
+ * popup.js - Auto Next Episode - v1.1.0
  * Reads and writes the settings in browser.storage.local. Content scripts
  * watch that storage, so changes reach open pages straight away.
  */
 "use strict";
 
 // Keep in sync with DEFAULTS in content.js.
-const DEFAULTS = { enabled: true, domains: [], selectors: [], delay: 5 };
+const DEFAULTS = { enabled: true, allSites: true, domains: [], selectors: [], delay: 5 };
 
 const $ = (id) => document.getElementById(id);
 let settings = { ...DEFAULTS };
@@ -100,6 +100,7 @@ function showMessage(text, isError = false) {
 
 function render() {
   $("enabled").checked = settings.enabled;
+  $("all-sites").checked = settings.allSites;
   $("delay").value = settings.delay;
   renderDelay(settings.delay);
   renderCurrentSite();
@@ -156,6 +157,8 @@ function isValidSelector(selector) {
 
 function bindEvents() {
   $("enabled").addEventListener("change", (event) => save({ enabled: event.target.checked }));
+
+  $("all-sites").addEventListener("change", (event) => save({ allSites: event.target.checked }));
 
   // "input" updates the label while dragging; "change" saves on release.
   $("delay").addEventListener("input", (event) => renderDelay(event.target.value));
