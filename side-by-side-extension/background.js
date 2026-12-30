@@ -1,110 +1,124 @@
-// Pairs a tab with its copy in Chrome's split view, and relays scrolling between them.
-// Pair: { main, side: tab ids, sync: bool }
-
 const MENU_ID = "duplicate-on-side";
+const title = "Duplicate this page on the side";
+const pairs = chrome.storage.session.get("pairs").then(r => r.pairs ?? []);
+const save = list => chrome.storage.session.set({ pairs: list });
+const findPair = async id => (await pairs).find(p => p.main === id || p.side === id);
+const send = (id, msg) => chrome.tabs.sendMessage(id, msg).catch(() => {});
+const both = (p, msg) => Promise.all([send(p.main, msg), send(p.side, msg)]);
+const state = p => Promise.all([p.main, p.side].map(id =>
+  send(id, { type: "state", mode: p.mode, revision: p.revision, corner: p.corners?.[id] })));
+// Jumping to a figure or section only changes the #fragment, so it is still the same page.
+// Fragments such as #/inbox are kept: some sites use them for separate pages.
+const pageOf = url => url?.replace(/#(?![/!]).*$/, "");
+const inject = id => chrome.scripting.executeScript({target: {tabId: id}, files: ["content.js"]})
+  .catch(e => console.info("Scroll controls unavailable:", e.message));
 
-let pairsPromise;
-function loadPairs() {
-  // session storage survives the service worker being put to sleep
-  pairsPromise ??= chrome.storage.session.get("pairs").then((r) => r.pairs ?? []);
-  return pairsPromise;
+async function status(id, message = "") {
+  await Promise.all([
+    chrome.action.setBadgeText({tabId: id, text: message ? "!" : ""}),
+    chrome.action.setTitle({tabId: id, title: message || title})
+  ]).catch(() => {});
 }
-function savePairs(pairs) {
-  pairsPromise = Promise.resolve(pairs);
-  return chrome.storage.session.set({ pairs });
-}
-async function findPair(tabId) {
-  return (await loadPairs()).find((p) => p.main === tabId || p.side === tabId);
-}
-const partnerOf = (pair, tabId) => (pair.main === tabId ? pair.side : pair.main);
-
-// The tab may be closed, still loading, or a page extensions cannot run in.
-const send = (tabId, msg) => chrome.tabs.sendMessage(tabId, msg).catch(() => {});
-const inject = (tabId) =>
-  chrome.scripting
-    .executeScript({ target: { tabId }, files: ["content.js"] })
-    .catch((e) => console.info("No scroll controls on this page:", e.message));
 
 const opening = new Set();
-
 async function openOnSide(tab) {
-  if (opening.has(tab.id)) return;
-  opening.add(tab.id);
+  if (!tab || opening.has(tab.id)) return;
+  const id = tab.id;
+  opening.add(id);
   try {
-    if (await findPair(tab.id)) return; // already side by side
-
-    // A tab can only be in one split, so leave any existing one first.
-    const { splitViewId } = await chrome.tabs.get(tab.id);
-    if (splitViewId !== chrome.tabs.SPLIT_VIEW_ID_NONE) await chrome.tabs.unsplit(splitViewId);
-
-    const copy = await chrome.tabs.duplicate(tab.id);
+    await status(id);
+    if (await findPair(id)) return;
+    const current = await chrome.tabs.get(id);
+    if (current.splitViewId !== chrome.tabs.SPLIT_VIEW_ID_NONE)
+      return status(id, "Separate the existing split before duplicating this page.");
+    const copy = await chrome.tabs.duplicate(id);
     try {
-      await chrome.tabs.createSplit([tab.id, copy.id]);
-    } catch (e) {
-      await chrome.tabs.remove(copy.id);
-      throw e;
+      await chrome.tabs.createSplit([id, copy.id]);
+    } catch (error) {
+      await chrome.tabs.remove(copy.id).catch(() => {});
+      throw error;
     }
-    await savePairs([...(await loadPairs()), { main: tab.id, side: copy.id, sync: false }]);
-    await chrome.tabs.update(tab.id, { active: true });
-    await Promise.all([inject(tab.id), inject(copy.id)]);
+    const list = await pairs;
+    list.push({main: id, side: copy.id, mode: "off", revision: 0, original: pageOf(current.url)});
+    await save(list);
+    await chrome.tabs.update(id, {active: true});
+    await Promise.all([inject(id), inject(copy.id)]);
+  } catch (error) {
+    await status(id, error.message);
   } finally {
-    opening.delete(tab.id);
+    opening.delete(id);
   }
 }
 
-async function endPair(pair) {
-  await savePairs((await loadPairs()).filter((p) => p !== pair));
-  send(pair.main, { type: "end" });
-  send(pair.side, { type: "end" });
+async function endPair(p) {
+  const list = await pairs;
+  const index = list.indexOf(p);
+  if (index < 0) return;
+  list.splice(index, 1);
+  await Promise.all([save(list), both(p, {type: "end"}), status(p.main), status(p.side)]);
 }
 
 chrome.runtime.onInstalled.addListener(() => {
-  chrome.contextMenus.removeAll(() =>
-    chrome.contextMenus.create({
-      id: MENU_ID,
-      title: "Duplicate this page on the side",
-      contexts: ["page", "frame", "selection", "link", "image", "video", "audio", "editable"],
-      documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"],
-    })
-  );
+  chrome.contextMenus.removeAll(() => chrome.contextMenus.create({
+    id: MENU_ID, title,
+    contexts: ["page", "frame", "selection", "link", "image", "video", "audio", "editable"],
+    documentUrlPatterns: ["http://*/*", "https://*/*", "file:///*"]
+  }));
 });
-
 chrome.contextMenus.onClicked.addListener((info, tab) => {
-  if (info.menuItemId === MENU_ID && tab) openOnSide(tab);
+  if (info.menuItemId === MENU_ID) openOnSide(tab);
 });
 chrome.action.onClicked.addListener(openOnSide);
-
-chrome.tabs.onRemoved.addListener(async (tabId) => {
-  const pair = await findPair(tabId);
-  if (pair) await endPair(pair);
+chrome.tabs.onRemoved.addListener(async id => {
+  const p = await findPair(id);
+  if (p) await endPair(p);
+});
+chrome.tabs.onUpdated.addListener(async (id, change) => {
+  if (change.splitViewId === chrome.tabs.SPLIT_VIEW_ID_NONE) await status(id);
+  const p = await findPair(id);
+  if (!p) return;
+  if (change.splitViewId === chrome.tabs.SPLIT_VIEW_ID_NONE) await endPair(p);
+  else if (change.status === "complete") await inject(id);
 });
 
-chrome.tabs.onUpdated.addListener(async (tabId, change) => {
-  const pair = await findPair(tabId);
-  if (!pair) return;
-  // Separated from Chrome's own split view menu.
-  if (change.splitViewId === chrome.tabs.SPLIT_VIEW_ID_NONE) await endPair(pair);
-  // Put the controls back after a reload or a followed link.
-  else if (change.status === "complete") inject(tabId);
-});
-
-chrome.runtime.onMessage.addListener((msg, sender) => {
-  (async () => {
-    const tabId = sender.tab?.id;
-    const pair = await findPair(tabId);
-    if (!pair) return;
-    const both = (m) => [pair.main, pair.side].forEach((id) => send(id, m));
-
-    if (msg.type === "scroll") {
-      if (pair.sync) send(partnerOf(pair, tabId), msg);
-    } else if (msg.type === "hello") {
-      both({ type: "state", sync: pair.sync });
-    } else if (msg.type === "toggle") {
-      pair.sync = !pair.sync;
-      await savePairs(await loadPairs());
-      both({ type: "state", sync: pair.sync });
-    } else if (msg.type === "close") {
-      await chrome.tabs.remove(pair.side);
+async function handle(id, msg) {
+  const p = await findPair(id);
+  if (!p) return;
+  const other = id === p.main ? p.side : p.main;
+  if (msg.type === "scroll") {
+    if (p.mode !== "off" && msg.revision === p.revision) await send(other, msg);
+  } else if (msg.type === "hello" || msg.type === "toggle" || msg.type === "ratio") {
+    if (msg.type === "toggle") p.mode = p.mode === "off" ? "linked" : "off";
+    if (msg.type === "ratio") p.mode = p.mode === "ratio" ? "off" : "ratio";
+    // Both pages need a fresh anchor when either document is replaced.
+    p.revision++;
+    await Promise.all([save(await pairs), state(p)]);
+    if (msg.type === "ratio" && p.mode === "ratio") await send(id, {type: "align"});
+  } else if (msg.type === "corner") {
+    p.corners = {...p.corners, [id]: msg.corner};
+    await save(await pairs);
+  } else if (msg.type === "close") {
+    const side = await chrome.tabs.get(p.side);
+    const url = pageOf(side.pendingUrl || side.url);
+    if (!url || url !== p.original) {
+      if (!url) return status(id, "Close this tab manually.");
+      if (p.confirmUrl !== url || Date.now() > p.confirmUntil) {
+        p.confirmUrl = url;
+        p.confirmUntil = Date.now() + 4000;
+        await save(await pairs);
+        await both(p, {type: "confirm"});
+        await status(id, "Page changed. Repeat within 4 seconds to close.");
+        setTimeout(() => status(id), 4000);
+        return;
+      }
     }
-  })();
+    await chrome.tabs.remove(p.side);
+  }
+}
+chrome.runtime.onMessage.addListener((msg, sender) => {
+  if (sender.tab) handle(sender.tab.id, msg).catch(e => status(sender.tab.id, e.message));
+});
+chrome.commands.onCommand.addListener((command, tab) => {
+  if (tab && ["toggle", "close"].includes(command))
+    handle(tab.id, {type: command}).catch(e => status(tab.id, e.message));
 });
