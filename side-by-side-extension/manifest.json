@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Duplicate on the Side",
-  "version": "2.0.0",
+  "version": "2.0.1",
   "description": "Right-click a page to open a copy beside it in split view, and scroll the two together or separately.",
   "minimum_chrome_version": "155",
   "permissions": ["contextMenus", "scripting", "storage"],
