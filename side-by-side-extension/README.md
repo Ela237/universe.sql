@@ -1,7 +1,8 @@
 # Duplicate on the Side
 
 Chrome extension: right-click a page, choose **Duplicate this page on the side**,
-and a copy opens in a second window filling the other half of the screen.
+and a copy opens beside it in the same window, using Chrome's split view.
+Needs Chrome 155 or later.
 
 ## Install
 
@@ -14,7 +15,7 @@ and a copy opens in a second window filling the other half of the screen.
 - The button at the bottom right of each page switches between **Scrolling separately**
   (the default) and **Scrolling together**. Together keeps the current offset, so you can
   line up a figure with its text first and then move both.
-- ✕ closes the copy and puts the original window back to its previous size.
+- Drag the divider to resize. ✕ closes the copy.
 
 ## Limits
 

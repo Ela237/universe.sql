@@ -1,5 +1,5 @@
-// Pairs a tab with its copy in a second window, and relays scrolling between them.
-// Pair: { main, side: tab ids, sync: bool, restore: { windowId, state, bounds } }
+// Pairs a tab with its copy in Chrome's split view, and relays scrolling between them.
+// Pair: { main, side: tab ids, sync: bool }
 
 const MENU_ID = "duplicate-on-side";
 
@@ -25,80 +25,37 @@ const inject = (tabId) =>
     .executeScript({ target: { tabId }, files: ["content.js"] })
     .catch((e) => console.info("No scroll controls on this page:", e.message));
 
-// Work area of the screen holding most of the window.
-async function workAreaFor(win) {
-  const overlap = ({ workArea: a }) =>
-    Math.max(0, Math.min(win.left + win.width, a.left + a.width) - Math.max(win.left, a.left)) *
-    Math.max(0, Math.min(win.top + win.height, a.top + a.height) - Math.max(win.top, a.top));
-  const displays = await chrome.system.display.getInfo();
-  return displays.reduce((best, d) => (overlap(d) > overlap(best) ? d : best)).workArea;
-}
-
 const opening = new Set();
 
 async function openOnSide(tab) {
   if (opening.has(tab.id)) return;
   opening.add(tab.id);
   try {
-    const existing = await findPair(tab.id);
-    if (existing) {
-      // Already side by side: bring the other one forward.
-      const other = await chrome.tabs.get(partnerOf(existing, tab.id));
-      await chrome.windows.update(other.windowId, { focused: true });
-      return;
-    }
+    if (await findPair(tab.id)) return; // already side by side
 
-    const win = await chrome.windows.get(tab.windowId);
-    const area = await workAreaFor(win);
-    const half = Math.floor(area.width / 2);
-    const { top, height } = area;
+    // A tab can only be in one split, so leave any existing one first.
+    const { splitViewId } = await chrome.tabs.get(tab.id);
+    if (splitViewId !== chrome.tabs.SPLIT_VIEW_ID_NONE) await chrome.tabs.unsplit(splitViewId);
 
-    // duplicate() keeps the tab's history, then the copy moves to its own window.
     const copy = await chrome.tabs.duplicate(tab.id);
-    const pairs = await loadPairs();
-    await savePairs([
-      ...pairs,
-      {
-        main: tab.id,
-        side: copy.id,
-        sync: false,
-        restore: {
-          windowId: win.id,
-          state: win.state,
-          bounds: { left: win.left, top: win.top, width: win.width, height: win.height },
-        },
-      },
-    ]);
-
-    const sideWin = await chrome.windows.create({ tabId: copy.id, incognito: tab.incognito });
-    // Positions passed to create() are ignored when it adopts a tab, so set them here.
-    if (sideWin.state !== "normal") await chrome.windows.update(sideWin.id, { state: "normal" });
-    await chrome.windows.update(sideWin.id, {
-      left: area.left + half,
-      top,
-      width: area.width - half,
-      height,
-    });
+    try {
+      await chrome.tabs.createSplit([tab.id, copy.id]);
+    } catch (e) {
+      await chrome.tabs.remove(copy.id);
+      throw e;
+    }
+    await savePairs([...(await loadPairs()), { main: tab.id, side: copy.id, sync: false }]);
     await chrome.tabs.update(tab.id, { active: true });
-    // A maximized window must become normal before it can be resized.
-    if (win.state !== "normal") await chrome.windows.update(win.id, { state: "normal" });
-    await chrome.windows.update(win.id, { left: area.left, top, width: half, height });
-
     await Promise.all([inject(tab.id), inject(copy.id)]);
   } finally {
     opening.delete(tab.id);
   }
 }
 
-async function endPair(pair, closedTabId) {
+async function endPair(pair) {
   await savePairs((await loadPairs()).filter((p) => p !== pair));
-  const left = partnerOf(pair, closedTabId);
-  send(left, { type: "end" });
-  if (left !== pair.main) return;
-  const { windowId, state, bounds } = pair.restore;
-  await chrome.windows
-    .update(windowId, state === "normal" ? bounds : { state })
-    .catch(() => {});
+  send(pair.main, { type: "end" });
+  send(pair.side, { type: "end" });
 }
 
 chrome.runtime.onInstalled.addListener(() => {
@@ -119,12 +76,16 @@ chrome.action.onClicked.addListener(openOnSide);
 
 chrome.tabs.onRemoved.addListener(async (tabId) => {
   const pair = await findPair(tabId);
-  if (pair) await endPair(pair, tabId);
+  if (pair) await endPair(pair);
 });
 
-// Put the controls back after a reload or a followed link.
 chrome.tabs.onUpdated.addListener(async (tabId, change) => {
-  if (change.status === "complete" && (await findPair(tabId))) inject(tabId);
+  const pair = await findPair(tabId);
+  if (!pair) return;
+  // Separated from Chrome's own split view menu.
+  if (change.splitViewId === chrome.tabs.SPLIT_VIEW_ID_NONE) await endPair(pair);
+  // Put the controls back after a reload or a followed link.
+  else if (change.status === "complete") inject(tabId);
 });
 
 chrome.runtime.onMessage.addListener((msg, sender) => {
