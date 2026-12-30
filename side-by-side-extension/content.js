@@ -52,9 +52,10 @@
     if (!near(before, after)) applied = after;
   }
 
+  // Sits above the small tab label Chrome shows in the corner of a split view.
   const host = document.createElement("div");
   host.style.cssText =
-    "all:initial;position:fixed;right:16px;bottom:16px;z-index:2147483647";
+    "all:initial;position:fixed;right:16px;bottom:48px;z-index:2147483647";
   const shadow = host.attachShadow({ mode: "open" });
   shadow.innerHTML = `
     <style>
